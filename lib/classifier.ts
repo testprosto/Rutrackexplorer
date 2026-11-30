@@ -1,27 +1,51 @@
-import type { Release } from './types';
+import { ContentCategory } from './types';
 
-// Heuristic labels are inferred from title/category text, not guaranteed metadata.
-export function classifyRelease(item: Release): string[] {
-  const text = `${item.title} ${item.category} ${item.tags.join(' ')}`.toLowerCase();
-  const labels: string[] = [];
-  const rules: [RegExp, string][] = [
-    [/\bportable\b|портативн/, 'Portable'],
-    [/\brepack\b|репак/, 'RePack'],
-    [/\bemulator\b|эмулятор|\bps[1-5]\b|\bpsp\b|\bswitch\b|\bgamecube\b|\bwii\b/, 'Эмулятор / ROM'],
-    [/\bmod\b|модификац/, 'Модификация'],
-    [/\bcrack\b|кряк/, 'Crack'],
-    [/\bvr\b|virtual reality/, 'VR'],
-    [/\biso\b|образ диска/, 'ISO'],
-  ];
-  for (const [pattern, label] of rules) if (pattern.test(text)) labels.push(label);
-  return labels;
+export function classifyTorrent(title: string, rawCategory = ''): ContentCategory {
+  const text = `${rawCategory} ${title}`.toLowerCase();
+
+  if (/(аниме|anime|онгоинг|sub|dub|anilibria|shiza|studioband)/.test(text)) {
+    return 'anime';
+  }
+  if (/(сериал|series|season|s0\d|e0\d|сезон|серии|эпизод)/.test(text)) {
+    return 'series';
+  }
+  if (
+    /(фильм|кино|movie|bdrip|web-dl|webrip|hdr|1080p|2160p|4k|дубляж|uhd)/.test(text) &&
+    !/(игр|game|repack|crack)/.test(text)
+  ) {
+    return 'movies';
+  }
+  if (
+    /(игр|game|repack|fitgirl|dodi|xatab|gog|steam|crack|таблетка|update|dlc|ps4|ps5|switch)/.test(
+      text
+    )
+  ) {
+    return 'games';
+  }
+  if (/(flac|mp3|lossless|ал[ьь]бом|discography|дискография|ost|soundtrack|музык)/.test(text)) {
+    return 'music';
+  }
+  if (
+    /(windows|linux|macos|adobe|portable|soft|программ|утилит|office|photoshop|x64|x86)/.test(
+      text
+    )
+  ) {
+    return 'software';
+  }
+  if (/(книг|book|fb2|epub|pdf|audiobook|аудиокниг|журнал|комикс|манга|manga)/.test(text)) {
+    return 'books';
+  }
+
+  return 'other';
 }
 
-export function matchesAdvancedFilters(item: Release, filters: { kind: string; language: string; minSize?: number; maxSize?: number }): boolean {
-  const labels = classifyRelease(item);
-  if (filters.kind && filters.kind !== 'all' && !labels.includes(filters.kind)) return false;
-  if (filters.minSize && item.sizeBytes < filters.minSize * 1024 ** 3) return false;
-  if (filters.maxSize && item.sizeBytes > filters.maxSize * 1024 ** 3) return false;
-  if (filters.language !== 'any' && !`${item.title} ${item.tags.join(' ')}`.toLowerCase().includes(filters.language)) return false;
-  return true;
-}
+export const CATEGORY_LABELS: Record<ContentCategory, string> = {
+  movies: 'Фильмы',
+  series: 'Сериалы',
+  anime: 'Аниме',
+  games: 'Игры',
+  music: 'Музыка',
+  software: 'Софт',
+  books: 'Книги / Манга',
+  other: 'Другое',
+};
