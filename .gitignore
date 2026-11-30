@@ -1,7 +1,5 @@
 node_modules
 .next
-out
-.env
 .env.local
-.vercel
-*.log
+.env*.local
+npm-debug.log*
