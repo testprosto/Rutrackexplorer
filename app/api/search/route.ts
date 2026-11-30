@@ -3,88 +3,78 @@ import type { Release } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
-const API = (process.env.TORAPI_BASE_URL || 'https://torapi.vercel.app').replace(/\/$/, '');
+const BASES = (process.env.TORAPI_BASE_URL
+  ? [process.env.TORAPI_BASE_URL.replace(/\/$/, '')]
+  : ['https://torapi.vercel.app', 'https://toruapi.vercel.app', 'https://rutorapi.vercel.app']);
 const PROVIDERS = ['rutracker', 'kinozal', 'rutor', 'nonameclub'] as const;
 type Provider = typeof PROVIDERS[number];
-type AnyRecord = Record<string, any>;
+type Row = Record<string, unknown>;
 
-function first<T = any>(obj: AnyRecord, ...keys: string[]): T | undefined {
-  for (const key of keys) if (obj?.[key] !== undefined && obj?.[key] !== null && obj?.[key] !== '') return obj[key] as T;
+function value(row: Row, ...keys: string[]): unknown {
+  for (const key of keys) { const v = row[key]; if (v !== undefined && v !== null && v !== '') return v; }
   return undefined;
 }
-function parseSize(value: unknown): number {
-  if (typeof value === 'number') return value;
-  if (!value) return 0;
-  const s = String(value).replace(',', '.').trim();
-  const match = s.match(/([\d.]+)\s*(байт|bytes?|б|кб|кбайт|kb|мб|мбайт|mb|гб|гбайт|gb|тб|tb)?/i);
-  if (!match) return 0;
-  const n = Number(match[1]);
-  const unit = (match[2] || '').toLowerCase();
-  const power = /тб|tb/.test(unit) ? 4 : /гб|gb/.test(unit) ? 3 : /мб|mb/.test(unit) ? 2 : /кб|kb/.test(unit) ? 1 : 0;
-  return Number.isFinite(n) ? n * 1024 ** power : 0;
+function num(v: unknown): number { const n = Number(String(v ?? '').replace(/[^\d.,-]/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; }
+function sizeBytes(v: unknown): number {
+  if (typeof v === 'number') return v;
+  const s = String(v ?? '').trim().replace(',', '.');
+  const m = s.match(/([\d.]+)\s*(байт|bytes?|б|кб|кбайт|kb|мб|мбайт|mb|гб|гбайт|gb|тб|tb)?/i);
+  if (!m) return 0;
+  const unit = (m[2] || '').toLowerCase();
+  const p = /тб|tb/.test(unit) ? 4 : /гб|gb/.test(unit) ? 3 : /мб|mb/.test(unit) ? 2 : /кб|kb/.test(unit) ? 1 : 0;
+  return num(m[1]) * 1024 ** p;
 }
-function normalize(row: AnyRecord, provider: Provider): Release {
-  const id = String(first(row, 'Id', 'id', 'TopicId', 'topicId') ?? `${provider}-${Math.random().toString(36).slice(2)}`);
-  const title = String(first(row, 'Name', 'name', 'Title', 'title') ?? 'Без названия');
-  const sourceUrl = first<string>(row, 'Url', 'url', 'link', 'Link');
-  const sizeText = first(row, 'Size', 'size', 'SizeBytes', 'sizeBytes');
-  const seeders = Number(first(row, 'Seeds', 'seeds', 'seeders') ?? 0) || 0;
-  const leechers = Number(first(row, 'Peers', 'peers', 'leechers') ?? 0) || 0;
-  const category = String(first(row, 'Category', 'category', 'categoryLable', 'categoryLabel') ?? 'Без категории');
-  const authorName = first<string>(row, 'Author', 'author', 'creator', 'username');
-  const tags = [category].filter(Boolean);
-  const magnet = first<string>(row, 'Magnet', 'magnet', 'magnetLink');
+function normalize(row: Row, provider: Provider): Release {
+  const id = String(value(row, 'Id', 'id') ?? `${provider}-${Math.random().toString(36).slice(2)}`);
+  const title = String(value(row, 'Name', 'Title', 'title') ?? 'Без названия');
+  const category = String(value(row, 'Category', 'category', 'categoryLable') ?? 'Без категории');
+  const magnet = value(row, 'Magnet', 'magnet');
+  const sourceUrl = value(row, 'Url', 'url', 'link', 'Link');
+  const author = value(row, 'Author', 'author', 'creator');
   return {
     id: `${provider}:${id}`, title, category, provider: provider.toUpperCase(),
-    sizeBytes: parseSize(sizeText), seeders, leechers,
-    publishedAt: first<string>(row, 'Date', 'date', 'pubDate', 'updated', 'Checked'),
-    updatedAt: first<string>(row, 'Checked', 'updated', 'date'),
-    author: authorName ? { username: authorName } : undefined,
-    files: [], magnet, sourceUrl: sourceUrl ? String(sourceUrl) : undefined,
-    tags, description: first<string>(row, 'Description', 'description'),
+    sizeBytes: sizeBytes(value(row, 'Size', 'size')), seeders: num(value(row, 'Seeds', 'seeds')),
+    leechers: num(value(row, 'Peers', 'peers')), publishedAt: String(value(row, 'Date', 'date', 'Time', 'pubDate', 'updated') ?? ''),
+    updatedAt: String(value(row, 'Checked', 'Update_Date', 'updated') ?? ''),
+    author: author ? { username: String(author) } : undefined,
+    magnet: magnet ? String(magnet) : undefined, sourceUrl: sourceUrl ? String(sourceUrl) : undefined,
+    tags: [category], files: [], description: String(value(row, 'Description', 'description') ?? '') || undefined,
   };
 }
-
-async function searchProvider(provider: Provider, query: string, page: string, category?: string) {
-  const url = new URL(`${API}/api/search/title/${provider}`);
-  url.searchParams.set('query', query);
-  url.searchParams.set('page', page);
-  if (category && category !== '0') url.searchParams.set('category', category);
-  const response = await fetch(url, {
-    headers: { accept: 'application/json', 'user-agent': 'RuTracker-Explorer-PRO/1.0' },
-    cache: 'no-store', signal: AbortSignal.timeout(25000),
-  });
-  if (!response.ok) throw new Error(`${provider}: HTTP ${response.status}`);
-  const payload: unknown = await response.json();
-  const rows = Array.isArray(payload) ? payload : [];
-  return rows.filter((x): x is AnyRecord => !!x && typeof x === 'object').map(row => normalize(row, provider));
+async function request(base: string, path: string, params: Record<string, string>) {
+  const url = new URL(base + path);
+  Object.entries(params).forEach(([k, v]) => { if (v !== '') url.searchParams.set(k, v); });
+  const res = await fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(25000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
-
+async function searchAt(base: string, query: string, page: string, year: string, format: string) {
+  const data = await request(base, '/api/search/title/all', { query, page, year, format });
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Неожиданный формат ответа /api/search/title/all');
+  const result: Release[] = [];
+  const keys: Record<Provider, string> = { rutracker: 'RuTracker', kinozal: 'Kinozal', rutor: 'RuTor', nonameclub: 'NoNameClub' };
+  for (const provider of PROVIDERS) {
+    const rows = (data as Record<string, unknown>)[keys[provider]];
+    if (Array.isArray(rows)) result.push(...rows.filter(x => x && typeof x === 'object').map(x => normalize(x as Row, provider)));
+  }
+  return result;
+}
 export async function GET(req: NextRequest) {
   const query = (req.nextUrl.searchParams.get('q') || '').trim();
-  const providerParam = (req.nextUrl.searchParams.get('provider') || 'all').toLowerCase();
-  const page = req.nextUrl.searchParams.get('page') || '0';
-  const category = req.nextUrl.searchParams.get('sourceCategory') || '0';
   if (query.length < 2) return NextResponse.json({ items: [], demo: false, message: 'Введите минимум 2 символа.' });
-
-  const providers: Provider[] = providerParam === 'all' ? [...PROVIDERS] : PROVIDERS.filter(p => p === providerParam);
-  if (!providers.length) return NextResponse.json({ items: [], demo: false, error: 'Неизвестный источник.' }, { status: 400 });
-
-  const settled = await Promise.allSettled(providers.map(p => searchProvider(p, query, page, category)));
-  const items: Release[] = [];
+  const page = req.nextUrl.searchParams.get('page') || '0';
+  const year = req.nextUrl.searchParams.get('year') || '0';
+  const format = req.nextUrl.searchParams.get('format') || '0';
   const errors: string[] = [];
-  settled.forEach((result, i) => {
-    if (result.status === 'fulfilled') items.push(...result.value);
-    else errors.push(`${providers[i]}: ${result.reason instanceof Error ? result.reason.message : 'ошибка источника'}`);
-  });
-  const unique = Array.from(new Map(items.map(item => [item.id, item])).values());
-  if (!unique.length && errors.length) {
-    return NextResponse.json({ items: [], demo: false, error: `Не удалось получить реальные результаты. ${errors.join(' | ')}`, source: API }, { status: 502 });
+  for (const base of BASES) {
+    try {
+      const items = await searchAt(base, query, page, year, format);
+      return NextResponse.json({ items, demo: false, source: base, message: `Получено реальных результатов: ${items.length}` });
+    } catch (e) {
+      errors.push(`${base}: ${e instanceof Error ? e.message : 'ошибка запроса'}`);
+    }
   }
-  return NextResponse.json({
-    items: unique, demo: false, source: API,
-    message: `Получено реальных результатов: ${unique.length}${errors.length ? `. Недоступные источники: ${errors.join('; ')}` : ''}`,
-    providerErrors: errors,
-  });
+  return NextResponse.json({ items: [], demo: false, error: `TorAPI не вернул результаты. ${errors.join(' | ')}` }, { status: 502 });
 }
