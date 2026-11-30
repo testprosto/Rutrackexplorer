@@ -1,40 +1,285 @@
 'use client';
-import { useMemo, useState } from 'react';
-import { Search, SlidersHorizontal, Gamepad2, Film, Monitor, BookOpen, Music, GraduationCap, Package, HardDrive, Users, CalendarDays, ArrowUpDown, ExternalLink, Info, Sparkles } from 'lucide-react';
-import type { Release } from '@/lib/types';
-import { classifyRelease, matchesAdvancedFilters } from '@/lib/classifier';
 
-const categories = [
-  {id:'all',label:'Всё',icon:Package},{id:'games',label:'Игры',icon:Gamepad2},{id:'movies',label:'Фильмы и сериалы',icon:Film},{id:'anime',label:'Аниме',icon:Sparkles},{id:'software',label:'Программы',icon:Monitor},{id:'books',label:'Книги',icon:BookOpen},{id:'music',label:'Музыка',icon:Music},{id:'courses',label:'Обучение',icon:GraduationCap}
-];
-const fmt = (n:number) => { if (!n) return '—'; const units=['Б','КБ','МБ','ГБ','ТБ']; let v=n,i=0; while(v>=1024&&i<4){v/=1024;i++;} return `${v.toFixed(v>=10||i===0?0:1)} ${units[i]}`; };
-const age = (date?:string) => { if(!date)return 'Нет данных'; const d=new Date(date); if(Number.isNaN(d.getTime()))return 'Нет данных'; let years=new Date().getFullYear()-d.getFullYear(); const now=new Date(); if(now.getMonth()<d.getMonth()||(now.getMonth()===d.getMonth()&&now.getDate()<d.getDate())) years--; return `${Math.max(0,years)} лет`; };
+import React, { useMemo, useState } from 'react';
+import { CATEGORY_LABELS } from '@/lib/classifier';
+import {
+  ContentCategory,
+  SearchResponse,
+  TorrentDetails,
+  TorrentItem,
+} from '@/lib/types';
 
-export default function Home(){
- const [q,setQ]=useState(''); const [category,setCategory]=useState('all'); const [kind,setKind]=useState('all'); const [language,setLanguage]=useState('any'); const [minSize,setMinSize]=useState(''); const [maxSize,setMaxSize]=useState(''); const [sort,setSort]=useState('seeders'); const [items,setItems]=useState<Release[]>([]); const [busy,setBusy]=useState(false); const [notice,setNotice]=useState('Введите запрос и нажмите «Найти».'); const [demo,setDemo]=useState(false); const [expanded,setExpanded]=useState<string|null>(null); const [details,setDetails]=useState<Record<string,any>>({}); const [detailLoading,setDetailLoading]=useState<string|null>(null);
- async function toggleDetails(x:Release){ if(expanded===x.id){setExpanded(null);return;} setExpanded(x.id); if(details[x.id])return; const [provider,id]=x.id.split(':'); setDetailLoading(x.id); try{const r=await fetch(`/api/details?provider=${encodeURIComponent(provider)}&id=${encodeURIComponent(id)}`);const d=await r.json();if(r.ok&&d.item)setDetails(old=>({...old,[x.id]:d.item}));else setDetails(old=>({...old,[x.id]:{_error:d.error||'Подробности недоступны'}}));}catch{setDetails(old=>({...old,[x.id]:{_error:'Ошибка загрузки подробностей'}}));}finally{setDetailLoading(null);} }
- async function search(){ if(q.trim().length<2){setNotice('Введите минимум 2 символа.');return;} setBusy(true);setNotice('Ищем раздачи…'); try{const r=await fetch(`/api/search?q=${encodeURIComponent(q)}&provider=all&page=0`);const data=await r.json();setItems(Array.isArray(data.items)?data.items:[]);setDemo(Boolean(data.demo));setNotice(data.error||data.message||`Найдено: ${data.items?.length||0}`);}catch{setNotice('Не удалось выполнить поиск.');}finally{setBusy(false);} }
- const filtered=useMemo(()=>{let list=items.filter(x=>category==='all'||(category==='games'?/игр|game|эмулятор/i.test(x.category+' '+x.title):category==='movies'?/фильм|сериал|movie/i.test(x.category):category==='anime'?/аниме|anime/i.test(x.category+' '+x.title):category==='software'?/программ|software/i.test(x.category):category==='books'?/книг|book/i.test(x.category):category==='music'?/музык|music/i.test(x.category):/курс|обучен/i.test(x.category)));list=list.filter(x=>matchesAdvancedFilters(x,{kind,language,minSize:minSize?Number(minSize):undefined,maxSize:maxSize?Number(maxSize):undefined}));return list.sort((a,b)=>sort==='size'?b.sizeBytes-a.sizeBytes:sort==='date'?String(b.publishedAt||'').localeCompare(String(a.publishedAt||'')):b.seeders-a.seeders);},[items,category,kind,language,minSize,maxSize,sort]);
- return <main className="shell">
-  <header className="top"><a className="brand" href="#"><span className="brandmark">RX</span><span>RUTRACKER <b>EXPLORER</b><small>ADVANCED SEARCH WORKSPACE</small></span></a><div className="topright"><span className="live-dot"/> SEARCH ENGINE <span className="version">v1.0</span></div></header>
-  <section className="hero"><div className="eyebrow"><Sparkles size={14}/> УНИВЕРСАЛЬНЫЙ ПОИСК РАЗДАЧ</div><h1>Найди <em>именно то,</em><br/>что ищешь.</h1><p>Расширенная классификация, подробности раздач и информация об авторах в одном интерфейсе.</p>
-   <div className="searchbar"><Search size={21}/><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder="Название игры, фильма, программы…"/><button onClick={search} disabled={busy}>{busy?'Поиск…':'Найти'}</button></div>
-   <div className="quick">ПОПУЛЯРНЫЕ ЗАПРОСЫ <button onClick={()=>{setQ('portable');}}>Portable</button><button onClick={()=>{setQ('repack');}}>RePack</button><button onClick={()=>{setQ('emulator');}}>Emulator</button></div>
-  </section>
-  <div className="workspace"><aside className="sidebar"><div className="sidehead"><span>КАТЕГОРИИ</span><SlidersHorizontal size={15}/></div>{categories.map(c=>{const Icon=c.icon;return <button key={c.id} className={`cat ${category===c.id?'active':''}`} onClick={()=>setCategory(c.id)}><Icon size={17}/>{c.label}<span>›</span></button>})}
-   <div className="filterhead">РАСШИРЕННЫЕ ФИЛЬТРЫ</div><label className="fieldlabel">ТИП КОНТЕНТА</label><select value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Любой тип</option><option>Portable</option><option>RePack</option><option>Эмулятор / ROM</option><option>Модификация</option><option>Crack</option><option>ISO</option></select>
-   <label className="fieldlabel">ЯЗЫК / ТЕГ</label><select value={language} onChange={e=>setLanguage(e.target.value)}><option value="any">Любой</option><option value="русский">Русский</option><option value="english">English</option></select>
-   <label className="fieldlabel">РАЗМЕР ФАЙЛА (ГБ)</label><div className="range"><input type="number" min="0" placeholder="От" value={minSize} onChange={e=>setMinSize(e.target.value)}/><input type="number" min="0" placeholder="До" value={maxSize} onChange={e=>setMaxSize(e.target.value)}/></div>
-   <button className="reset" onClick={()=>{setKind('all');setLanguage('any');setMinSize('');setMaxSize('');setCategory('all');}}>Сбросить фильтры</button>
-  </aside>
-  <section className="results"><div className="resultshead"><div><div className="section-kicker">РЕЗУЛЬТАТЫ ПОИСКА</div><h2>Библиотека <span>{filtered.length}</span></h2></div><div className="sort"><ArrowUpDown size={15}/><select value={sort} onChange={e=>setSort(e.target.value)}><option value="seeders">По сидам</option><option value="date">По дате</option><option value="size">По размеру</option></select></div></div>
-   <div className={`notice ${demo?'demo':''}`}><Info size={16}/>{notice}{!demo&&items.length>0&&<b> LIVE API</b>}</div>
-   {filtered.length===0?<div className="empty"><div className="emptyicon"><Search size={27}/></div><h3>Пока нет результатов</h3><p>Выполни поиск — результаты загружаются напрямую из реальных торрент-каталогов через TorAPI.</p></div>:<div className="cards">{filtered.map((x:any)=><article className="release" key={x.id}><div className="release-main"><div className="release-title"><span className="fileicon"><HardDrive size={18}/></span><div><h3>{x.title}</h3><div className="subline">{x.category||'Категория не указана'} <span>·</span> {x.provider||'Источник'}</div></div></div><div className="tags">{(x.tags||[]).map((t:string)=><span key={t}>{t}</span>)}{classifyRelease(x).map(t=><span className="inferred" key={t}>{t} · авто</span>)}</div><div className="metrics"><div><small>РАЗМЕР</small><b>{fmt(x.sizeBytes||x.size||0)}</b></div><div><small>СИДЫ</small><b className="green">{x.seeders??'—'}</b></div><div><small>ЛИЧИ</small><b>{x.leechers??'—'}</b></div><div><small>ДОБАВЛЕНО</small><b>{x.publishedAt||'—'}</b></div></div>
-   {x.author&&<div className="author"><div className="avatar">{String(x.author.username||'?').slice(0,1).toUpperCase()}</div><div className="authorname"><small>АВТОР РАЗДАЧИ</small><b>{x.author.username||'Неизвестен'}</b></div><div className="authorstat"><small>СТАЖ</small><b>{age(x.author.registeredAt)}</b></div><div className="authorstat"><small>РАЗДАЧ</small><b>{x.author.uploadedCount??'—'}</b></div>{x.author.profileUrl&&<a href={x.author.profileUrl} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a>}</div>}
-   <div className="actions"><button className="details" onClick={()=>toggleDetails(x)}>{expanded===x.id?'Скрыть детали':'Подробнее о раздаче'}</button>{x.sourceUrl&&<a href={x.sourceUrl} target="_blank" rel="noreferrer">Открыть источник <ExternalLink size={13}/></a>}{x.magnet&&<a href={x.magnet}>Magnet <ExternalLink size={13}/></a>}</div>
-   {expanded===x.id&&<div className="detailbox">{detailLoading===x.id?<span>Загружаем подробности…</span>:details[x.id]?<>{details[x.id]._error&&<div>{details[x.id]._error}</div>}<div><b>Дата добавления:</b> {details[x.id].Added_Date||details[x.id].Added_Date||details[x.id].Date||'Нет данных'}</div><div><b>Размер:</b> {details[x.id].Size||'Нет данных'}</div><div><b>Magnet:</b> {details[x.id].Magnet?<a href={details[x.id].Magnet}>Открыть magnet</a>:'Нет данных'}</div><div><b>Описание:</b> {details[x.id].Description||'Нет данных'}</div><div><b>Состав раздачи:</b></div>{Array.isArray(details[x.id].Files)&&details[x.id].Files.length?details[x.id].Files.map((f:any,i:number)=><div className="fileline" key={i}><span>{f.Name}</span><b>{f.Size}</b></div>):<span>API не вернул список файлов.</span>}</>:<span>Подробности не загружены.</span>}</div>}
-   </div></article>)}</div>}
-   <footer>RuTracker Explorer PRO <span>·</span> Показываем только сведения, доступные через подключённые источники. Автоматические метки могут ошибаться.</footer>
-  </section></div>
- </main>
+export default function HomePage() {
+  const [query, setQuery] = useState('');
+  const [provider, setProvider] = useState('all');
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<SearchResponse | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<ContentCategory | 'all'>('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const [details, setDetails] = useState<TorrentDetails | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+
+  async function handleSearch(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+
+    setLoading(true);
+    setSelectedCategory('all');
+    try {
+      const res = await fetch(
+        `/api/search?q=${encodeURIComponent(trimmed)}&provider=${encodeURIComponent(provider)}`
+      );
+      const json: SearchResponse = await res.json();
+      setData(json);
+    } catch (err) {
+      setData({
+        query: trimmed,
+        results: [],
+        mirrorsUsed: [],
+        mirrorStatuses: [],
+        error: err instanceof Error ? err.message : 'Ошибка сети при выполнении поиска',
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const filteredResults = useMemo(() => {
+    if (!data?.results) return [];
+    if (selectedCategory === 'all') return data.results;
+    return data.results.filter((item) => item.category === selectedCategory);
+  }, [data, selectedCategory]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Partial<Record<ContentCategory, number>> = {};
+    for (const item of data?.results || []) {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    }
+    return counts;
+  }, [data]);
+
+  async function copyMagnet(item: TorrentItem) {
+    if (!item.magnet) return;
+    await navigator.clipboard.writeText(item.magnet);
+    setCopiedId(item.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  }
+
+  async function openDetails(item: TorrentItem) {
+    setDetailsLoading(true);
+    setDetailsError(null);
+    setDetails(null);
+    try {
+      const res = await fetch(
+        `/api/details?id=${encodeURIComponent(item.id)}&tracker=${encodeURIComponent(item.tracker)}`
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setDetailsError(json.error || 'Не удалось загрузить детали');
+      } else {
+        setDetails(json);
+      }
+    } catch (err) {
+      setDetailsError(err instanceof Error ? err.message : 'Ошибка загрузки деталей');
+    } finally {
+      setDetailsLoading(false);
+    }
+  }
+
+  return (
+    <main className="container">
+      <header className="header">
+        <h1 className="title">RuTracker Explorer Pro</h1>
+        <p className="subtitle">
+          Отказоустойчивый поиск раздач с автоматическим обходом зеркал при HTTP 402 и таймаутах
+        </p>
+      </header>
+
+      <form className="search-bar" onSubmit={handleSearch}>
+        <input
+          type="text"
+          className="search-input"
+          placeholder="Например: Death Note 1080p, Elden Ring, Inception..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select
+          className="select-provider"
+          value={provider}
+          onChange={(e) => setProvider(e.target.value)}
+        >
+          <option value="all">Все трекеры</option>
+          <option value="rutracker">RuTracker</option>
+          <option value="rutor">Rutor</option>
+        </select>
+        <button type="submit" className="btn" disabled={loading}>
+          {loading ? 'Поиск...' : 'Найти'}
+        </button>
+      </form>
+
+      {data && data.mirrorStatuses.length > 0 && (
+        <section className="mirrors-panel">
+          <div className="mirrors-title">Состояние зеркал TorAPI</div>
+          <div className="mirrors-list">
+            {data.mirrorStatuses.map((m) => (
+              <span
+                key={m.mirror}
+                className={`mirror-badge ${m.ok ? 'ok' : 'fail'}`}
+                title={m.error || 'OK'}
+              >
+                {m.mirror.replace(/^https?:\/\//, '')}:{' '}
+                {m.ok ? `OK (${m.latencyMs} мс)` : m.error || `HTTP ${m.status ?? 'ERR'}`}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {data?.error && (
+        <div className="alert-error">
+          <strong>Ошибка поиска:</strong> {data.error}
+        </div>
+      )}
+
+      {data && data.results.length > 0 && (
+        <>
+          <div className="categories">
+            <button
+              type="button"
+              className={`chip ${selectedCategory === 'all' ? 'active' : ''}`}
+              onClick={() => setSelectedCategory('all')}
+            >
+              Все ({data.results.length})
+            </button>
+            {(Object.keys(CATEGORY_LABELS) as ContentCategory[]).map((cat) => {
+              const count = categoryCounts[cat] || 0;
+              if (count === 0) return null;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`chip ${selectedCategory === cat ? 'active' : ''}`}
+                  onClick={() => setSelectedCategory(cat)}
+                >
+                  {CATEGORY_LABELS[cat]} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="results-list">
+            {filteredResults.map((item) => (
+              <article key={`${item.tracker}-${item.id}`} className="card">
+                <div className="card-top">
+                  <div className="card-title">{item.title}</div>
+                  <span className="badge">{CATEGORY_LABELS[item.category]}</span>
+                </div>
+
+                <div className="card-meta">
+                  <span>Трекер: {item.tracker}</span>
+                  <span>Размер: {item.size}</span>
+                  <span className="seeds">▲ Сиды: {item.seeds}</span>
+                  <span className="leeches">▼ Пиры: {item.leeches}</span>
+                  {item.date && <span>Дата: {item.date}</span>}
+                </div>
+
+                <div className="card-actions">
+                  {item.magnet && (
+                    <>
+                      <a href={item.magnet} className="btn-secondary">
+                        Magnet
+                      </a>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => copyMagnet(item)}
+                      >
+                        {copiedId === item.id ? 'Скопировано!' : 'Копировать Magnet'}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => openDetails(item)}
+                  >
+                    Подробнее
+                  </button>
+                  {item.url && (
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-secondary"
+                    >
+                      Источник ↗
+                    </a>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+
+      {data && !data.error && data.results.length === 0 && (
+        <p className="subtitle">По запросу «{data.query}» ничего не найдено.</p>
+      )}
+
+      {(detailsLoading || details || detailsError) && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            setDetails(null);
+            setDetailsError(null);
+          }}
+        >
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{detailsLoading ? 'Загрузка деталей...' : details?.title || 'Ошибка'}</h3>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setDetails(null);
+                  setDetailsError(null);
+                }}
+              >
+                Закрыть
+              </button>
+            </div>
+
+            {detailsError && <div className="alert-error">{detailsError}</div>}
+
+            {details && (
+              <>
+                <div className="card-meta">
+                  {details.size && <span>Размер: {details.size}</span>}
+                  {typeof details.seeds === 'number' && (
+                    <span className="seeds">Сиды: {details.seeds}</span>
+                  )}
+                  {details.mirrorUsed && <span>Зеркало: {details.mirrorUsed}</span>}
+                </div>
+
+                {details.magnet && (
+                  <div className="card-actions">
+                    <a href={details.magnet} className="btn">
+                      Открыть Magnet
+                    </a>
+                  </div>
+                )}
+
+                {details.description && (
+                  <div className="modal-desc">{details.description}</div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </main>
+  );
 }
