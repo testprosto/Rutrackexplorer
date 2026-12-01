@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { classifyTorrent } from '@/lib/classifier';
+import {
+  calculateAuthorTenure,
+  classifyTorrent,
+  extractFileFormats,
+  extractYear,
+  parseSizeToBytes,
+} from '@/lib/classifier';
 import { MirrorStatus, SearchResponse, TorrentItem } from '@/lib/types';
 
 const DEFAULT_MIRRORS = [
@@ -34,48 +40,80 @@ function getMirrors(): string[] {
   return list;
 }
 
+function firstString(raw: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const val = raw[key];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return String(val).trim();
+    }
+  }
+  return undefined;
+}
+
 function normalizeItem(
   raw: Record<string, unknown>,
   trackerFallback: string,
   index: number
 ): TorrentItem {
-  const title = String(
-    raw.Name ?? raw.title ?? raw.name ?? raw.Title ?? 'Без названия'
-  );
-  const rawCategory = String(raw.Category ?? raw.category ?? '');
-  const id = String(
-    raw.Id ??
-      raw.id ??
-      raw.TopicId ??
-      raw.topic_id ??
-      `${trackerFallback}-${index}-${title.slice(0, 16)}`
-  );
+  const title =
+    firstString(raw, ['Name', 'title', 'name', 'Title']) ?? 'Без названия';
+  const rawCategory = firstString(raw, ['Category', 'category', 'Section', 'section']) ?? '';
+  const id =
+    firstString(raw, ['Id', 'id', 'TopicId', 'topic_id']) ??
+    `${trackerFallback}-${index}-${title.slice(0, 16)}`;
+
+  const size = firstString(raw, ['Size', 'size']) ?? '—';
+  const publishedAt = firstString(raw, [
+    'Date',
+    'date',
+    'Published',
+    'published',
+    'Created',
+    'created',
+    'Registered',
+    'registered',
+  ]);
+  const updatedAt = firstString(raw, [
+    'Updated',
+    'updated',
+    'LastUpdate',
+    'last_update',
+    'Modified',
+    'modified',
+    'Edited',
+    'edited',
+  ]);
+
+  const author = firstString(raw, ['Author', 'author', 'User', 'user', 'Uploader', 'uploader']);
+  const authorRegisteredAt = firstString(raw, [
+    'AuthorRegistered',
+    'author_registered',
+    'UserRegistered',
+    'user_registered',
+    'RegDate',
+    'reg_date',
+    'AuthorRegDate',
+  ]);
 
   return {
     id,
     title,
     category: classifyTorrent(title, rawCategory),
     rawCategory: rawCategory || undefined,
-    size: String(raw.Size ?? raw.size ?? '—'),
+    size,
+    sizeBytes: parseSizeToBytes(size),
+    year: extractYear(title, publishedAt),
     seeds: Number(raw.Seeds ?? raw.seeds ?? raw.seeders ?? 0) || 0,
     leeches: Number(raw.Leeches ?? raw.leeches ?? raw.leechers ?? 0) || 0,
-    date: raw.Date
-      ? String(raw.Date)
-      : raw.date
-      ? String(raw.date)
-      : undefined,
-    author: raw.Author
-      ? String(raw.Author)
-      : raw.author
-      ? String(raw.author)
-      : undefined,
-    tracker: String(raw.Tracker ?? raw.tracker ?? trackerFallback),
-    url: raw.Url ? String(raw.Url) : raw.url ? String(raw.url) : undefined,
-    magnet: raw.Magnet
-      ? String(raw.Magnet)
-      : raw.magnet
-      ? String(raw.magnet)
-      : undefined,
+    publishedAt,
+    updatedAt,
+    fileFormats: extractFileFormats(title),
+    author,
+    authorRegisteredAt,
+    authorTenure: calculateAuthorTenure(authorRegisteredAt),
+    tracker: firstString(raw, ['Tracker', 'tracker']) ?? trackerFallback,
+    url: firstString(raw, ['Url', 'url', 'Link', 'link', 'TopicUrl', 'topic_url']),
+    magnet: firstString(raw, ['Magnet', 'magnet', 'MagnetLink', 'magnet_link']),
   };
 }
 
@@ -200,7 +238,7 @@ async function resolveProviders(mirror: string, timeoutMs: number): Promise<stri
       }
     }
   } catch {
-    // Игнорируем ошибку списка провайдеров и используем стандартные пути
+    // Игнорируем ошибку списка провайдеров
   }
 
   return [];
@@ -301,7 +339,6 @@ async function queryMirror(
       anySuccess = true;
       collected.push(...items);
 
-      // Если по конкретному провайдеру уже получили результаты, дальше не перебираем
       if (provider !== 'all' && items.length > 0) {
         break;
       }
@@ -363,19 +400,9 @@ export async function GET(req: NextRequest) {
     .filter((o) => o.status.ok)
     .map((o) => o.status.mirror);
 
-  const seen = new Set<string>();
   const results: TorrentItem[] = [];
-
   for (const outcome of outcomes) {
-    for (const item of outcome.items) {
-      const dedupeKey = `${item.tracker.toLowerCase()}::${item.title
-        .toLowerCase()
-        .trim()}`;
-      if (!seen.has(dedupeKey)) {
-        seen.add(dedupeKey);
-        results.push(item);
-      }
-    }
+    results.push(...outcome.items);
   }
 
   results.sort((a, b) => b.seeds - a.seeds);
