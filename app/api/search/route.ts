@@ -3,6 +3,7 @@ import { classifyTorrent } from '@/lib/classifier';
 import { MirrorStatus, SearchResponse, TorrentItem } from '@/lib/types';
 
 const DEFAULT_MIRRORS = [
+  'https://tor-ap-il.vercel.app',
   'https://torapi.vercel.app',
   'https://toruapi.vercel.app',
   'https://rutorapi.vercel.app',
@@ -33,11 +34,21 @@ function getMirrors(): string[] {
   return list;
 }
 
-function normalizeItem(raw: Record<string, unknown>, trackerFallback: string, index: number): TorrentItem {
-  const title = String(raw.Name ?? raw.title ?? raw.name ?? 'Без названия');
+function normalizeItem(
+  raw: Record<string, unknown>,
+  trackerFallback: string,
+  index: number
+): TorrentItem {
+  const title = String(
+    raw.Name ?? raw.title ?? raw.name ?? raw.Title ?? 'Без названия'
+  );
   const rawCategory = String(raw.Category ?? raw.category ?? '');
   const id = String(
-    raw.Id ?? raw.id ?? raw.TopicId ?? raw.topic_id ?? `${trackerFallback}-${index}-${title.slice(0, 16)}`
+    raw.Id ??
+      raw.id ??
+      raw.TopicId ??
+      raw.topic_id ??
+      `${trackerFallback}-${index}-${title.slice(0, 16)}`
   );
 
   return {
@@ -48,11 +59,23 @@ function normalizeItem(raw: Record<string, unknown>, trackerFallback: string, in
     size: String(raw.Size ?? raw.size ?? '—'),
     seeds: Number(raw.Seeds ?? raw.seeds ?? raw.seeders ?? 0) || 0,
     leeches: Number(raw.Leeches ?? raw.leeches ?? raw.leechers ?? 0) || 0,
-    date: raw.Date ? String(raw.Date) : raw.date ? String(raw.date) : undefined,
-    author: raw.Author ? String(raw.Author) : raw.author ? String(raw.author) : undefined,
+    date: raw.Date
+      ? String(raw.Date)
+      : raw.date
+      ? String(raw.date)
+      : undefined,
+    author: raw.Author
+      ? String(raw.Author)
+      : raw.author
+      ? String(raw.author)
+      : undefined,
     tracker: String(raw.Tracker ?? raw.tracker ?? trackerFallback),
     url: raw.Url ? String(raw.Url) : raw.url ? String(raw.url) : undefined,
-    magnet: raw.Magnet ? String(raw.Magnet) : raw.magnet ? String(raw.magnet) : undefined,
+    magnet: raw.Magnet
+      ? String(raw.Magnet)
+      : raw.magnet
+      ? String(raw.magnet)
+      : undefined,
   };
 }
 
@@ -67,7 +90,14 @@ function extractItems(payload: unknown, mirror: string): TorrentItem[] {
 
   if (payload && typeof payload === 'object') {
     const obj = payload as Record<string, unknown>;
-    const candidates = [obj.results, obj.items, obj.data, obj.RuTracker, obj.Rutor];
+    const candidates = [
+      obj.results,
+      obj.items,
+      obj.data,
+      obj.torrents,
+      obj.RuTracker,
+      obj.Rutor,
+    ];
 
     for (const candidate of candidates) {
       if (Array.isArray(candidate)) {
@@ -81,7 +111,9 @@ function extractItems(payload: unknown, mirror: string): TorrentItem[] {
     for (const [key, val] of Object.entries(obj)) {
       if (Array.isArray(val)) {
         val.forEach((entry, idx) => {
-          merged.push(normalizeItem((entry as Record<string, unknown>) || {}, key, idx));
+          merged.push(
+            normalizeItem((entry as Record<string, unknown>) || {}, key, idx)
+          );
         });
       }
     }
@@ -103,7 +135,11 @@ async function parseJsonSafely(
     return { ok: false, error: 'Пустой ответ от сервера' };
   }
 
-  if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html') || trimmed.startsWith('<')) {
+  if (
+    trimmed.startsWith('<!DOCTYPE') ||
+    trimmed.startsWith('<html') ||
+    trimmed.startsWith('<')
+  ) {
     return {
       ok: false,
       error: `Сервер вернул HTML вместо JSON (HTTP ${response.status})`,
@@ -121,6 +157,98 @@ async function parseJsonSafely(
   }
 }
 
+async function resolveProviders(mirror: string, timeoutMs: number): Promise<string[]> {
+  try {
+    const res = await fetch(`${mirror}/api/provider/list`, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'RuTracker-Explorer-Pro/1.0',
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: 'no-store',
+    });
+
+    if (!res.ok) return [];
+
+    const parsed = await parseJsonSafely(res);
+    if (!parsed.ok) return [];
+
+    const data = parsed.data;
+    if (Array.isArray(data)) {
+      return data
+        .map((p) =>
+          typeof p === 'string'
+            ? p
+            : String((p as Record<string, unknown>)?.name ?? (p as Record<string, unknown>)?.id ?? '')
+        )
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+    }
+
+    if (data && typeof data === 'object') {
+      const obj = data as Record<string, unknown>;
+      const list = obj.providers ?? obj.data ?? obj.results;
+      if (Array.isArray(list)) {
+        return list
+          .map((p) =>
+            typeof p === 'string'
+              ? p
+              : String((p as Record<string, unknown>)?.name ?? (p as Record<string, unknown>)?.id ?? '')
+          )
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+      }
+    }
+  } catch {
+    // Игнорируем ошибку списка провайдеров и используем стандартные пути
+  }
+
+  return [];
+}
+
+function buildEndpoints(
+  mirror: string,
+  query: string,
+  provider: string,
+  discoveredProviders: string[]
+): string[] {
+  const customTemplate = process.env.TORAPI_SEARCH_PATH_TEMPLATE?.trim();
+  const encodedQuery = encodeURIComponent(query);
+  const encodedProvider = encodeURIComponent(provider);
+
+  const paths: string[] = [];
+
+  if (customTemplate) {
+    const resolved = customTemplate
+      .replace('{query}', encodedQuery)
+      .replace('{q}', encodedQuery)
+      .replace('{provider}', encodedProvider);
+    const normalizedPath = resolved.startsWith('/') ? resolved : `/${resolved}`;
+    paths.push(`${mirror}${normalizedPath}`);
+  }
+
+  const targetProviders =
+    provider !== 'all'
+      ? [provider]
+      : discoveredProviders.length > 0
+      ? discoveredProviders
+      : ['rutracker', 'rutor', 'all'];
+
+  for (const prov of targetProviders) {
+    paths.push(
+      `${mirror}/api/search/title/${encodeURIComponent(prov)}?query=${encodedQuery}`,
+      `${mirror}/api/search/${encodeURIComponent(prov)}?query=${encodedQuery}`
+    );
+  }
+
+  paths.push(
+    `${mirror}/search?q=${encodedQuery}`,
+    `${mirror}/api/search?q=${encodedQuery}&provider=${encodedProvider}`
+  );
+
+  return Array.from(new Set(paths));
+}
+
 async function queryMirror(
   mirror: string,
   query: string,
@@ -128,13 +256,13 @@ async function queryMirror(
   timeoutMs: number
 ): Promise<{ items: TorrentItem[]; status: MirrorStatus }> {
   const started = Date.now();
-  const endpoints = [
-    `${mirror}/api/search/title/${encodeURIComponent(provider)}?query=${encodeURIComponent(query)}`,
-    `${mirror}/search?q=${encodeURIComponent(query)}`,
-  ];
+  const discoveredProviders = await resolveProviders(mirror, Math.min(timeoutMs, 4000));
+  const endpoints = buildEndpoints(mirror, query, provider, discoveredProviders);
 
   let lastStatusCode: number | undefined;
   let lastError = 'Неизвестная ошибка';
+  const collected: TorrentItem[] = [];
+  let anySuccess = false;
 
   for (const url of endpoints) {
     try {
@@ -151,7 +279,8 @@ async function queryMirror(
 
       if (!response.ok) {
         if (response.status === 402) {
-          lastError = 'HTTP 402 (Payment Required — лимит или биллинг зеркала)';
+          lastError =
+            'HTTP 402 (Payment Required — лимит или биллинг зеркала)';
           break;
         }
         if (response.status === 404) {
@@ -169,19 +298,28 @@ async function queryMirror(
       }
 
       const items = extractItems(parsed.data, mirror);
+      anySuccess = true;
+      collected.push(...items);
 
-      return {
-        items,
-        status: {
-          mirror,
-          ok: true,
-          status: response.status,
-          latencyMs: Date.now() - started,
-        },
-      };
+      // Если по конкретному провайдеру уже получили результаты, дальше не перебираем
+      if (provider !== 'all' && items.length > 0) {
+        break;
+      }
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
     }
+  }
+
+  if (anySuccess) {
+    return {
+      items: collected,
+      status: {
+        mirror,
+        ok: true,
+        status: lastStatusCode ?? 200,
+        latencyMs: Date.now() - started,
+      },
+    };
   }
 
   return {
@@ -221,14 +359,18 @@ export async function GET(req: NextRequest) {
   );
 
   const mirrorStatuses = outcomes.map((o) => o.status);
-  const mirrorsUsed = outcomes.filter((o) => o.status.ok).map((o) => o.status.mirror);
+  const mirrorsUsed = outcomes
+    .filter((o) => o.status.ok)
+    .map((o) => o.status.mirror);
 
   const seen = new Set<string>();
   const results: TorrentItem[] = [];
 
   for (const outcome of outcomes) {
     for (const item of outcome.items) {
-      const dedupeKey = `${item.tracker.toLowerCase()}::${item.title.toLowerCase().trim()}`;
+      const dedupeKey = `${item.tracker.toLowerCase()}::${item.title
+        .toLowerCase()
+        .trim()}`;
       if (!seen.has(dedupeKey)) {
         seen.add(dedupeKey);
         results.push(item);
