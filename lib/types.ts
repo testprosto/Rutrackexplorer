@@ -8,16 +8,41 @@ export type ContentCategory =
   | 'books'
   | 'other';
 
+export type SortField = 'seeds' | 'leeches' | 'size' | 'year' | 'date' | 'title';
+export type SortOrder = 'desc' | 'asc';
+
+export interface TorrentFileEntry {
+  name: string;
+  size: string;
+  extension?: string;
+}
+
+export interface AvailabilityInfo {
+  status: 'available' | 'low_seeds' | 'dead' | 'unreachable' | 'unknown';
+  label: string;
+  httpStatus?: number;
+  pageAccessible?: boolean;
+  hasMagnet: boolean;
+  seeds: number;
+  checkedAt: string;
+}
+
 export interface TorrentItem {
   id: string;
   title: string;
   category: ContentCategory;
   rawCategory?: string;
   size: string;
+  sizeBytes: number;
+  year?: number;
   seeds: number;
   leeches: number;
-  date?: string;
+  publishedAt?: string;
+  updatedAt?: string;
+  fileFormats: string[];
   author?: string;
+  authorRegisteredAt?: string;
+  authorTenure?: string;
   tracker: string;
   url?: string;
   magnet?: string;
@@ -45,10 +70,18 @@ export interface TorrentDetails {
   description?: string;
   magnet?: string;
   torrentUrl?: string;
+  pageUrl?: string;
   size?: string;
   seeds?: number;
   leeches?: number;
-  files?: Array<{ name: string; size?: string }>;
+  publishedAt?: string;
+  updatedAt?: string;
+  fileFormats: string[];
+  files: TorrentFileEntry[];
+  author?: string;
+  authorRegisteredAt?: string;
+  authorTenure?: string;
+  availability: AvailabilityInfo;
   poster?: string;
   tracker?: string;
   mirrorUsed?: string;
