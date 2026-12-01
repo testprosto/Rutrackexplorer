@@ -77,7 +77,6 @@ function extractItems(payload: unknown, mirror: string): TorrentItem[] {
       }
     }
 
-    // Если объект содержит ключи по трекерам: { RuTracker: [...], Rutor: [...] }
     const merged: TorrentItem[] = [];
     for (const [key, val] of Object.entries(obj)) {
       if (Array.isArray(val)) {
@@ -92,6 +91,34 @@ function extractItems(payload: unknown, mirror: string): TorrentItem[] {
   }
 
   return [];
+}
+
+async function parseJsonSafely(
+  response: Response
+): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
+  const rawText = await response.text();
+  const trimmed = rawText.trim();
+
+  if (!trimmed) {
+    return { ok: false, error: 'Пустой ответ от сервера' };
+  }
+
+  if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html') || trimmed.startsWith('<')) {
+    return {
+      ok: false,
+      error: `Сервер вернул HTML вместо JSON (HTTP ${response.status})`,
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    return { ok: true, data: parsed };
+  } catch {
+    return {
+      ok: false,
+      error: `Невалидный JSON в ответе: ${trimmed.slice(0, 80)}`,
+    };
+  }
 }
 
 async function queryMirror(
@@ -124,8 +151,7 @@ async function queryMirror(
 
       if (!response.ok) {
         if (response.status === 402) {
-          lastError = 'HTTP 402 (Payment Required — превышен лимит или квота хостинга зеркала)';
-          // Для 402 не пробуем второй путь на том же домене
+          lastError = 'HTTP 402 (Payment Required — лимит или биллинг зеркала)';
           break;
         }
         if (response.status === 404) {
@@ -133,11 +159,16 @@ async function queryMirror(
           continue;
         }
         lastError = `HTTP ${response.status}`;
-        break;
+        continue;
       }
 
-      const data = await response.json();
-      const items = extractItems(data, mirror);
+      const parsed = await parseJsonSafely(response);
+      if (!parsed.ok) {
+        lastError = parsed.error;
+        continue;
+      }
+
+      const items = extractItems(parsed.data, mirror);
 
       return {
         items,
@@ -183,7 +214,7 @@ export async function GET(req: NextRequest) {
   }
 
   const mirrors = getMirrors();
-  const timeoutMs = Number(process.env.TORAPI_TIMEOUT_MS) || 8000;
+  const timeoutMs = Number(process.env.TORAPI_TIMEOUT_MS) || 7000;
 
   const outcomes = await Promise.all(
     mirrors.map((mirror) => queryMirror(mirror, q, provider, timeoutMs))
@@ -216,8 +247,8 @@ export async function GET(req: NextRequest) {
         mirrorsUsed: [],
         mirrorStatuses,
         error: all402
-          ? 'Все публичные зеркала вернули HTTP 402 (исчерпана квота/биллинг Vercel на стороне хостов). Укажите свой рабочий URL в TORAPI_CUSTOM_URL.'
-          : 'Ни одно из зеркал TorAPI не ответило успешно.',
+          ? 'Все зеркала вернули HTTP 402. Укажите рабочий URL в TORAPI_CUSTOM_URL.'
+          : 'Ни одно зеркало не вернуло валидный JSON-ответ.',
       },
       { status: 502 }
     );
