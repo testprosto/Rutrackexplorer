@@ -342,7 +342,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Если API деталей недоступен, возвращаем данные из карточки поиска и проверяем доступность
   if (fallbackTitle) {
     const availability = await checkAvailability(
       fallbackUrl,
