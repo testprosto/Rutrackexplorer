@@ -35,7 +35,7 @@ export function classifyTorrent(title: string, rawCategory = ''): ContentCategor
     return 'music';
   }
   if (
-    /(windows|linux|macos|adobe|portable|soft|программ|утилит|office|photoshop|x64|x86)/.test(
+    /(portable|портабл|репак|repack|windows|linux|macos|adobe|soft|программ|утилит|office|photoshop|x64|x86)/.test(
       text
     )
   ) {
