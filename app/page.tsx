@@ -12,23 +12,25 @@ import {
 } from '@/lib/types';
 
 const QUICK_PRESETS = [
+  'Portable',
+  'RePack',
   '1080p',
   '2160p 4K',
-  'RePack',
   'BDRip',
   'Lossless FLAC',
   'Дубляж',
+  'Без рекламы',
 ];
 
 export default function HomePage() {
   const [query, setQuery] = useState('');
   const [provider, setProvider] = useState('all');
+  const [selectedTracker, setSelectedTracker] = useState<string>('all');
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<SearchResponse | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<ContentCategory | 'all'>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Расширенный поиск и фильтры
   const [advancedOpen, setAdvancedOpen] = useState(true);
   const [minSeeds, setMinSeeds] = useState<number>(0);
   const [maxSizeGb, setMaxSizeGb] = useState<string>('');
@@ -37,11 +39,10 @@ export default function HomePage() {
   const [formatFilter, setFormatFilter] = useState<string>('');
   const [excludeWords, setExcludeWords] = useState<string>('');
   const [onlyMagnet, setOnlyMagnet] = useState<boolean>(false);
-  const [hideDuplicates, setHideDuplicates] = useState<boolean>(true);
+  const [hideDuplicates, setHideDuplicates] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<SortField>('seeds');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
-  // Модалка подробностей раздачи
   const [details, setDetails] = useState<TorrentDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export default function HomePage() {
 
     setLoading(true);
     setSelectedCategory('all');
+    setSelectedTracker('all');
     try {
       const res = await fetch(
         `/api/search?q=${encodeURIComponent(trimmed)}&provider=${encodeURIComponent(
@@ -95,11 +97,21 @@ export default function HomePage() {
     setFormatFilter('');
     setExcludeWords('');
     setOnlyMagnet(false);
-    setHideDuplicates(true);
+    setHideDuplicates(false);
+    setSelectedTracker('all');
     setSortBy('seeds');
     setSortOrder('desc');
     setSelectedCategory('all');
   }
+
+  const availableTrackers = useMemo(() => {
+    if (!data?.results) return [];
+    const set = new Set<string>();
+    for (const item of data.results) {
+      if (item.tracker) set.add(item.tracker);
+    }
+    return Array.from(set);
+  }, [data]);
 
   const processedResults = useMemo(() => {
     if (!data?.results) return [];
@@ -124,13 +136,17 @@ export default function HomePage() {
     const list: TorrentItem[] = [];
 
     for (const item of data.results) {
+      if (selectedTracker !== 'all' && item.tracker !== selectedTracker) {
+        continue;
+      }
+
       if (hideDuplicates) {
         const normTitle = item.title
           .toLowerCase()
           .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
           .replace(/\s+/g, ' ')
           .trim();
-        const dupKey = `${normTitle}::${item.size.toLowerCase().trim()}`;
+        const dupKey = `${item.tracker}::${normTitle}::${item.size.toLowerCase().trim()}`;
         if (seenKeys.has(dupKey)) continue;
         seenKeys.add(dupKey);
       }
@@ -174,6 +190,7 @@ export default function HomePage() {
     return list;
   }, [
     data,
+    selectedTracker,
     hideDuplicates,
     minSeeds,
     maxSizeGb,
@@ -254,7 +271,7 @@ export default function HomePage() {
       <header className="header">
         <h1 className="title">RuTracker Explorer Pro</h1>
         <p className="subtitle">
-          Расширенный поиск раздач с проверкой доступности, списком файлов, форматами и стажем автора
+          Поиск по всем доступным трекерам и зеркалам с быстрыми тегами (Portable, RePack, 1080p, 4K и др.), проверкой доступности, списком файлов и стажем автора
         </p>
       </header>
 
@@ -262,7 +279,7 @@ export default function HomePage() {
         <input
           type="text"
           className="search-input"
-          placeholder="Название, релиз, озвучка, год или ключевые слова..."
+          placeholder="Например: 7-Zip Portable, Photoshop RePack, GTA VI..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -274,6 +291,7 @@ export default function HomePage() {
           <option value="all">Все трекеры</option>
           <option value="rutracker">RuTracker</option>
           <option value="rutor">Rutor</option>
+          <option value="nonameclub">NoNameClub</option>
         </select>
         <button
           type="button"
@@ -358,7 +376,7 @@ export default function HomePage() {
               <span>Формат файлов</span>
               <input
                 type="text"
-                placeholder="MKV, FLAC, ISO..."
+                placeholder="MKV, FLAC, ISO, EXE..."
                 className="field-input"
                 value={formatFilter}
                 onChange={(e) => setFormatFilter(e.target.value)}
@@ -457,6 +475,31 @@ export default function HomePage() {
 
       {data && processedResults.length > 0 && (
         <>
+          {availableTrackers.length > 1 && (
+            <div className="categories">
+              <button
+                type="button"
+                className={`chip ${selectedTracker === 'all' ? 'active' : ''}`}
+                onClick={() => setSelectedTracker('all')}
+              >
+                Все трекеры ({data.results.length})
+              </button>
+              {availableTrackers.map((tr) => {
+                const count = data.results.filter((r) => r.tracker === tr).length;
+                return (
+                  <button
+                    key={tr}
+                    type="button"
+                    className={`chip ${selectedTracker === tr ? 'active' : ''}`}
+                    onClick={() => setSelectedTracker(tr)}
+                  >
+                    {tr} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="categories">
             <button
               type="button"
@@ -482,8 +525,8 @@ export default function HomePage() {
           </div>
 
           <div className="results-list">
-            {visibleResults.map((item) => (
-              <article key={`${item.tracker}-${item.id}`} className="card">
+            {visibleResults.map((item, idx) => (
+              <article key={`${item.tracker}-${item.id}-${idx}`} className="card">
                 <div className="card-top">
                   <div className="card-title">{item.title}</div>
                   <div className="badges-row">
@@ -520,9 +563,9 @@ export default function HomePage() {
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() => copyText(item.magnet!, `magnet-${item.id}`)}
+                        onClick={() => copyText(item.magnet!, `magnet-${item.id}-${idx}`)}
                       >
-                        {copiedKey === `magnet-${item.id}`
+                        {copiedKey === `magnet-${item.id}-${idx}`
                           ? 'Magnet скопирован!'
                           : 'Копировать Magnet'}
                       </button>
