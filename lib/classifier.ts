@@ -159,7 +159,6 @@ export function parseFlexibleDate(raw?: string): Date | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  // Unix timestamp в секундах или миллисекундах
   if (/^\d{10,13}$/.test(trimmed)) {
     const num = Number(trimmed);
     const ms = trimmed.length === 10 ? num * 1000 : num;
@@ -167,7 +166,6 @@ export function parseFlexibleDate(raw?: string): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
-  // Формат DD.MM.YYYY или DD-MM-YYYY или DD/MM/YYYY
   const dmy = trimmed.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:\s+(\d{1,2}):(\d{2}))?/);
   if (dmy) {
     const day = Number(dmy[1]);
@@ -180,7 +178,6 @@ export function parseFlexibleDate(raw?: string): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
-  // Русские месяцы: "12 Янв 2021" или "12 января 2021"
   const ruMonths: Record<string, number> = {
     янв: 0,
     фев: 1,
