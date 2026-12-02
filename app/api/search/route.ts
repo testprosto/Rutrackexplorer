@@ -18,6 +18,7 @@ const DEFAULT_MIRRORS = [
 function getMirrors(): string[] {
   const custom = process.env.TORAPI_CUSTOM_URL?.trim();
   const envMirrors = process.env.TORAPI_MIRRORS?.trim();
+  const extraApis = process.env.EXTRA_TORRENT_APIS?.trim();
 
   const list: string[] = [];
   if (custom) {
@@ -34,7 +35,16 @@ function getMirrors(): string[] {
   }
 
   if (list.length === 0) {
-    return DEFAULT_MIRRORS;
+    list.push(...DEFAULT_MIRRORS);
+  }
+
+  if (extraApis) {
+    for (const item of extraApis.split(',')) {
+      const cleaned = item.trim().replace(/\/+$/, '');
+      if (cleaned && !list.includes(cleaned)) {
+        list.push(cleaned);
+      }
+    }
   }
 
   return list;
@@ -270,7 +280,7 @@ function buildEndpoints(
       ? [provider]
       : discoveredProviders.length > 0
       ? discoveredProviders
-      : ['rutracker', 'rutor', 'all'];
+      : ['rutracker', 'rutor', 'nnmclub', 'nonameclub', 'all'];
 
   for (const prov of targetProviders) {
     paths.push(
@@ -338,10 +348,6 @@ async function queryMirror(
       const items = extractItems(parsed.data, mirror);
       anySuccess = true;
       collected.push(...items);
-
-      if (provider !== 'all' && items.length > 0) {
-        break;
-      }
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
     }
