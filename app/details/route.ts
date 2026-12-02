@@ -33,6 +33,22 @@ function getMirrors(): string[] {
   return list.length > 0 ? list : DEFAULT_MIRRORS;
 }
 
+function expandTrackerSlugs(trackerRaw: string): string[] {
+  const lower = trackerRaw.toLowerCase().trim();
+  const slugs = new Set<string>([lower || 'rutracker']);
+  if (lower.includes('noname') || lower.includes('nnm')) {
+    slugs.add('nonameclub');
+    slugs.add('nnmclub');
+  }
+  if (lower.includes('rutracker')) {
+    slugs.add('rutracker');
+  }
+  if (lower.includes('rutor')) {
+    slugs.add('rutor');
+  }
+  return Array.from(slugs);
+}
+
 function firstString(raw: Record<string, unknown>, keys: string[]): string | undefined {
   for (const key of keys) {
     const val = raw[key];
@@ -206,13 +222,19 @@ export async function GET(req: NextRequest) {
   const mirrors = getMirrors();
   const timeoutMs = Number(process.env.TORAPI_TIMEOUT_MS) || 7000;
   const errors: string[] = [];
+  const trackerSlugs = expandTrackerSlugs(tracker);
 
   for (const mirror of mirrors) {
-    const candidateUrls = [
-      `${mirror}/api/search/id/${encodeURIComponent(tracker)}?query=${encodeURIComponent(id)}`,
-      `${mirror}/api/details/${encodeURIComponent(tracker)}?query=${encodeURIComponent(id)}`,
-      `${mirror}/details?id=${encodeURIComponent(id)}&tracker=${encodeURIComponent(tracker)}`,
-    ];
+    const candidateUrls: string[] = [];
+    for (const slug of trackerSlugs) {
+      candidateUrls.push(
+        `${mirror}/api/search/id/${encodeURIComponent(slug)}?query=${encodeURIComponent(id)}`,
+        `${mirror}/api/details/${encodeURIComponent(slug)}?query=${encodeURIComponent(id)}`
+      );
+    }
+    candidateUrls.push(
+      `${mirror}/details?id=${encodeURIComponent(id)}&tracker=${encodeURIComponent(tracker)}`
+    );
 
     for (const url of candidateUrls) {
       try {
