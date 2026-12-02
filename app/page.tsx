@@ -28,7 +28,6 @@ export default function HomePage() {
   const [selectedCategory, setSelectedCategory] = useState<ContentCategory | 'all'>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Расширенный поиск и фильтры
   const [advancedOpen, setAdvancedOpen] = useState(true);
   const [minSeeds, setMinSeeds] = useState<number>(0);
   const [maxSizeGb, setMaxSizeGb] = useState<string>('');
@@ -41,7 +40,6 @@ export default function HomePage() {
   const [sortBy, setSortBy] = useState<SortField>('seeds');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
-  // Модалка подробностей раздачи
   const [details, setDetails] = useState<TorrentDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
